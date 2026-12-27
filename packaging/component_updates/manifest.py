@@ -49,8 +49,9 @@ def encode(data):
 def validate_base(data):
     target = data['target']
     fields(target, ('model', 'board', 'structure_revision', 'platform', 'cfs'))
-    require(target['model'] == 'F008' and target['cfs'] in ('153', '113'),
-            'Expected K2 Plus with CFS 153 or 113')
+    require(target['model'] == 'F008', 'Expected a K2 Plus')
+    # The enrolled inventory names the installed revision. A release must match it exactly.
+    require(matches(target['cfs'], r'[1-9][0-9]{0,3}'), 'Expected a CFS firmware number')
     for key in ('board', 'structure_revision'):
         require(matches(target[key], r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}'), 'Invalid board or revision')
     require(matches(target['platform'], VERSION), 'Expected exact Platform version')

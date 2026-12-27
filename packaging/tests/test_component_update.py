@@ -165,8 +165,9 @@ class ReleaseTest(unittest.TestCase):
                 self.client.check()
         self.assertFalse((self.state / 'state.json').exists())
 
-    def test_cfs_releases_require_exact_revision_even_for_legacy_units(self):
-        for installed, other in (('153', '113'), ('113', '153')):
+    def test_inventory_decides_the_cfs_revision(self):
+        # 154 stands for a later CFS firmware that this updater has never heard of.
+        for installed, other in (('153', '113'), ('113', '153'), ('154', '153')):
             with self.subTest(installed=installed):
                 self.client.state = self.root / f'state-{installed}'
                 self.installed['target']['cfs'] = installed
@@ -176,6 +177,11 @@ class ReleaseTest(unittest.TestCase):
                     self.client.check()
                 self.resign(target=dict(TARGET, cfs=installed), sequence=6)
                 self.assertEqual(self.client.check().manifest['target']['cfs'], installed)
+
+    def test_malformed_cfs_revision_is_refused(self):
+        for revision in ('', '0', '0153', '153 ', '1.5', 'v153', '12345', 153, None):
+            with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'CFS firmware'):
+                manifest.validate_plan(dict(PLAN, target=dict(TARGET, cfs=revision)))
 
     def test_unchanged_bytes_do_not_renotify_after_metadata_refresh(self):
         self.installed['components'] = {k: v['sha256'] for k, v in self.data['components'].items()}
