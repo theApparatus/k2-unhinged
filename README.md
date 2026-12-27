@@ -24,4 +24,4 @@ This is not an official K2 Unlocked or Creality project. Please don't send its b
 
 Almost all of this is other people's work: Simon ([carmanspb](https://github.com/carmanspb)) built K2 Unlocked, [Jacob10383](https://github.com/Jacob10383/k2-plus-custom-firmware) did the early CFS and motor work, and it all runs on [Klipper](https://github.com/Klipper3d/klipper). Thank you.
 
-GPL-3.0, same as K2 Unlocked. Each part keeps its own license files and credits.
+GPL-3.0, same as K2 Unlocked. Each part keeps its own license files and credits. Simon's README lists the [licenses for every component](https://github.com/carmanspb/k2-unlocked#licenses-and-third-party-notices).
