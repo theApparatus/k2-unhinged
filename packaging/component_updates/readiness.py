@@ -12,6 +12,8 @@ HEAD = 'filament_switch_sensor filament_sensor'
 BUS = 'serial_485 serial485'
 HEATERS = {'extruder': 60, 'heater_bed': 65, 'heater_generic chamber_heater': 60}
 COUNTERS = ('send_errors', 'reader_errors', 'crc_errors', 'unmatched', 'disconnects')
+# Two of the driver's 5 second idle polls, so the window always contains bus traffic.
+BUS_WINDOW = 10
 OBJECTS = {
     'webhooks': ['state'], 'print_stats': ['state'], 'idle_timeout': ['state'],
     'pause_resume': ['is_paused'], 'manual_probe': ['is_active'], 'nozzle_brush': ['stage'],
@@ -26,7 +28,7 @@ OBJECTS = {
             'boxes', 'slots', 'recovery', 'loaded_slot', 'load_path', 'filament_sensor_error',
             'filament_detected'],
     'box_api': ['backend_ready', 'active_request_id'],
-    BUS: ['connected', 'line_fault', 'blocked_cfs_masks', 'request_worker_alive', *COUNTERS],
+    BUS: ['connected', 'line_fault', 'blocked_cfs_masks', 'request_worker_alive', 'rx_frames', *COUNTERS],
 }
 
 
@@ -87,7 +89,7 @@ def _cfs(status):
     bus = status[BUS]
     require(bus['connected'] is True and bus['request_worker_alive'] is True
             and bus['line_fault'] is None and bus['blocked_cfs_masks'] == []
-            and all(type(bus[key]) is int and bus[key] == 0 for key in COUNTERS),
+            and all(type(bus[key]) is int and bus[key] >= 0 for key in ('rx_frames', *COUNTERS)),
             'Check the CFS and motor cable')
 
 
@@ -131,7 +133,7 @@ def _query(client):
     return reply['result']
 
 
-def check_klipper():
+def _sample():
     """Query Klippy directly, including after Moonraker has stopped accepting jobs."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
@@ -142,5 +144,20 @@ def check_klipper():
         age = time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - _number(result['eventtime'])
         require(0 <= age < 3, 'Stale printer status')
         check_status(result['status'])
+        return result['status']
     except (OSError, KeyError, TypeError, OverflowError, RecursionError, json.JSONDecodeError):
         raise ValueError('Could not verify printer status') from None
+
+
+def check_klipper():
+    """Require an idle printer and a CFS connection without new errors.
+
+    The driver counts errors since it started, so only a change shows a current
+    problem. A lower count means the driver restarted during the window.
+    """
+    before = _sample()[BUS]
+    time.sleep(BUS_WINDOW)
+    after = _sample()[BUS]
+    require(after['rx_frames'] > before['rx_frames']
+            and all(after[key] == before[key] for key in COUNTERS),
+            'New communication errors. Check the CFS and motor cable')

@@ -34,7 +34,7 @@ def status(loaded=-1, address=1):
         readiness.HEAD: dict(filament_detected=loaded >= 0), 'box': box,
         'box_api': dict(backend_ready=True, active_request_id=None),
         readiness.BUS: dict(connected=True, request_worker_alive=True, line_fault=None,
-                            blocked_cfs_masks=[], **dict.fromkeys(readiness.COUNTERS, 0)),
+                            blocked_cfs_masks=[], rx_frames=100, **dict.fromkeys(readiness.COUNTERS, 0)),
     }
 
 
@@ -93,7 +93,8 @@ class PrinterReadinessTests(unittest.TestCase):
             ('box', 'loaded_slot', 4), ('box_api', 'active_request_id', 'request'),
             (readiness.HEAD, 'filament_detected', None), ('box', 'filament_detected', False),
             (readiness.BUS, 'line_fault', 'flooded'), (readiness.BUS, 'blocked_cfs_masks', [1]),
-            (readiness.BUS, 'crc_errors', 1), ('box', 'load_path', dict(source_slot=2)),
+            (readiness.BUS, 'connected', False), (readiness.BUS, 'request_worker_alive', False),
+            (readiness.BUS, 'crc_errors', -1), (readiness.BUS, 'crc_errors', True), ('box', 'load_path', dict(source_slot=2)),
         ]
         for group, field, value in invalid:
             state = status(1)
@@ -107,12 +108,54 @@ class PrinterReadinessTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 readiness.check_status(state)
 
+    def observe(self, *samples):
+        """Feed one status per query and return the time spent watching the bus."""
+        replies = [dict(eventtime=10, status=sample) for sample in samples]
+        with patch.object(readiness.socket, 'socket'), patch.object(readiness, '_query', side_effect=replies), \
+                patch.object(readiness.time, 'clock_gettime', return_value=11), \
+                patch.object(readiness.time, 'sleep') as sleep:
+            readiness.check_klipper()
+        return sum(call.args[0] for call in sleep.call_args_list)
+
+    @staticmethod
+    def bus(frames, **changes):
+        state = status()
+        state[readiness.BUS].update(rx_frames=frames, **changes)
+        return state
+
+    def test_old_communication_errors_do_not_block_a_steady_connection(self):
+        for field in readiness.COUNTERS:
+            with self.subTest(field=field):
+                waited = self.observe(self.bus(100, **{field: 7}), self.bus(102, **{field: 7}))
+                # Two of the driver's 5 second idle polls.
+                self.assertGreaterEqual(waited, 10)
+
+    def test_new_communication_errors_block(self):
+        for field in readiness.COUNTERS:
+            for old in (0, 7):
+                with self.subTest(field=field, old=old), self.assertRaisesRegex(ValueError, 'cable'):
+                    self.observe(self.bus(100, **{field: old}), self.bus(102, **{field: old + 1}))
+
+    def test_silent_or_restarted_connection_blocks(self):
+        for frames in (100, 3):
+            with self.subTest(frames=frames), self.assertRaisesRegex(ValueError, 'cable'):
+                self.observe(self.bus(100), self.bus(frames))
+        with self.assertRaisesRegex(ValueError, 'cable'):
+            self.observe(self.bus(100, crc_errors=7), self.bus(102))
+
+    def test_active_fault_blocks_at_either_end_of_the_window(self):
+        for fault in (dict(line_fault='flooded'), dict(blocked_cfs_masks=[2]), dict(connected=False)):
+            for samples in ([self.bus(100, **fault)], [self.bus(100), self.bus(102, **fault)]):
+                with self.subTest(fault=fault, samples=len(samples)), self.assertRaisesRegex(ValueError, 'cable'):
+                    self.observe(*samples)
+
     def test_fresh_direct_query_only_and_rejects_stale_or_truncated_reply(self):
-        reply = json.dumps(dict(id=1, result=dict(eventtime=10, status=status()))).encode()
-        with patch.object(readiness.socket, 'socket') as factory, \
+        reply, later = (json.dumps(dict(id=1, result=dict(eventtime=10, status=self.bus(n)))).encode()
+                        for n in (100, 102))
+        with patch.object(readiness.socket, 'socket') as factory, patch.object(readiness.time, 'sleep'), \
                 patch.object(readiness.time, 'clock_gettime', return_value=11) as clock:
             client = factory.return_value.__enter__.return_value
-            client.recv.side_effect = [reply, b'\x03']
+            client.recv.side_effect = [reply, b'\x03', later, b'\x03']
             readiness.check_klipper()
             sent = client.sendall.call_args.args[0]
             self.assertEqual(json.loads(sent[:-1])['method'], 'objects/query')
