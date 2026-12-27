@@ -14,6 +14,7 @@ It adds:
 - Cancel that stops sooner while a print is getting ready
 - Pictures of where each fan and sensor is
 - A bed map with its lowest and highest points labeled
+- A password for the camera's RTSP video, so it can be used on your home network
 
 <table>
 <tr>
@@ -44,6 +45,7 @@ The code is on the `unhinged` branch of each part:
 
 - [Klipper](https://github.com/theApparatus/k2-unlocked-klipper/tree/unhinged)
 - [Touchscreen](https://github.com/theApparatus/k2-unlocked-touchscreen/tree/unhinged)
+- [Camera](https://github.com/theApparatus/k2-unlocked-camera/tree/unhinged)
 
 This is not an official K2 Unlocked or Creality project. Please don't send its bugs to Simon.
 
