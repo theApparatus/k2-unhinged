@@ -93,6 +93,7 @@ class Activation:
     def _verify(self, record):
         directory = self.root / _link(record)
         require(generations.fingerprint(directory) == record['tree'], 'Installed runtime changed')
+        generations.settle_times(directory)
 
     def _collect(self):
         try:

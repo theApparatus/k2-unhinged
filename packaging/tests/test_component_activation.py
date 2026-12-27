@@ -16,6 +16,22 @@ from component_updates import activation, bundles, feed, generations, manifest, 
 from component_updates.state import read_state
 
 
+# The compile inputs of klippy/chelper/__init__.py, by their real names.
+HELPER_INPUTS = ('__init__.py', *(name + '.c' for name in (
+    'pyhelper', 'serialqueue', 'stepcompress', 'steppersync', 'itersolve', 'trapq', 'pollreactor',
+    'msgblock', 'trdispatch', 'kin_cartesian', 'kin_corexy', 'kin_corexz', 'kin_delta', 'kin_deltesian',
+    'kin_polar', 'kin_rotary_delta', 'kin_winch', 'kin_extruder', 'kin_shaper', 'kin_idex', 'kin_generic')),
+    *(name + '.h' for name in ('list', 'serialqueue', 'stepcompress', 'steppersync', 'itersolve',
+                               'pyhelper', 'trapq', 'pollreactor', 'msgblock')))
+
+
+def newer_helper_inputs(runtime):
+    """Klipper compiles its C helper at startup when any of these is newer than the library."""
+    helper = runtime / 'klipper/klippy/chelper'
+    built = (helper / 'c_helper.so').stat().st_mtime
+    return [name for name in HELPER_INPUTS if (helper / name).stat().st_mtime > built]
+
+
 class PowerLoss(BaseException):
     """Skip exception recovery to simulate a process that cannot perform cleanup."""
 
@@ -256,6 +272,63 @@ class ActivationTest(unittest.TestCase):
         self.runtime.reset_mock()
         self.assertEqual(self.activation.recover(), self.id)
         self.assertEqual(self.runtime.method_calls, [call.resume()])
+
+
+class HelperTimesTest(unittest.TestCase):
+    """Klipper must never find a reason to compile on the printer."""
+
+    def setUp(self):
+        with patch.object(support, 'fixtures', self.fixtures):
+            ActivationTest.setUp(self)
+        self.starts = []
+        self.runtime.start.side_effect = lambda: self.starts.append(newer_helper_inputs(self.current))
+
+    @staticmethod
+    def fixtures(source, write=support.fixtures):
+        write(source)
+        for name in HELPER_INPUTS:
+            path = source / 'klipper/klippy/chelper' / name
+            path.write_bytes(b'source')
+            path.chmod(0o644)
+
+    def test_enrolled_updated_and_restored_sets_keep_the_built_helper(self):
+        self.assertEqual(newer_helper_inputs(self.current), [])
+        self.activation.install(self.id)
+        self.activation.rollback(self.original)
+        self.assertEqual(self.starts, [[], []])
+
+    def test_failed_trial_restores_a_set_that_keeps_the_built_helper(self):
+        self.runtime.health.side_effect = [ValueError('unhealthy'), None]
+        with self.assertRaises(activation.TrialRestored):
+            self.activation.install(self.id)
+        self.assertEqual(self.starts, [[], []])
+
+    def disturb(self, release):
+        """A copy without its file times, or a set unpacked by an earlier updater."""
+        for name in HELPER_INPUTS:
+            os.utime(self.base / 'releases' / release / 'klipper/klippy/chelper' / name)
+
+    def test_boot_repairs_times_lost_while_copying_the_baseline(self):
+        self.disturb(self.original)
+        self.assertTrue(newer_helper_inputs(self.current))
+        self.activation.recover(offline=True)
+        self.assertEqual(newer_helper_inputs(self.current), [])
+        self.assert_original()
+
+    def test_retained_set_is_repaired_before_it_starts(self):
+        self.activation.install(self.id)
+        self.disturb(self.original)
+        self.activation.rollback(self.original)
+        self.assertEqual(self.starts, [[], []])
+
+    def test_a_set_whose_times_cannot_be_kept_is_never_selected(self):
+        self.activation._candidate(self.client.check())
+        self.disturb(self.id)
+        with patch.object(generations.os, 'utime'), self.assertRaisesRegex(ValueError, 'file times'):
+            self.activation.install(self.id)
+        self.assert_original()
+
+    assert_original = ActivationTest.assert_original
 
 
 class ArchivePolicyTest(unittest.TestCase):

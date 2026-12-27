@@ -15,6 +15,10 @@ from prepare_ota import MAX_MEMBERS, MAX_TREE_BYTES, archive_path, check_payload
 from . import bundles, staging
 from .manifest import COMPONENTS, DIGEST, encode, require
 
+# Klipper recompiles its C helper when any source is newer than the library, which the
+# printer cannot do. Equal times keep the reviewed library in use. Bundles carry the same time.
+FILE_TIME = 0
+
 
 def sync_directory(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -73,6 +77,19 @@ def fingerprint(directory):
     return digest.hexdigest()
 
 
+def settle_times(directory):
+    """Restore the common file time after a copy or an interruption. Call after fingerprint()."""
+    for _, _, files, fd in os.fwalk(directory, onerror=_walk_failed):
+        for child in files:
+            with open_regular(child, parent=fd) as source:
+                if os.fstat(source.fileno()).st_mtime_ns == FILE_TIME:
+                    continue
+                os.utime(source.fileno(), ns=(FILE_TIME, FILE_TIME))
+                os.fsync(source.fileno())
+                require(os.fstat(source.fileno()).st_mtime_ns == FILE_TIME,
+                        'Runtime storage did not keep the file times')
+
+
 def _walk_failed(error):
     raise error
 
@@ -116,6 +133,7 @@ def _extract(stream, destination, name, entry, path):
             remaining -= len(data)
         out.flush()
         os.fchmod(out.fileno(), entry.mode)
+        os.utime(out.fileno(), ns=(FILE_TIME, FILE_TIME))
         os.fsync(out.fileno())
         out.seek(0)
         bundles._validate_entry(name, path, out, os.fstat(out.fileno()))
@@ -226,4 +244,5 @@ def prepare(root, release_id, inventory, source, *, baseline=False):
             sync_directory(directory)
         digest = fingerprint(generation)
         _publish(root, generation, release_id, digest)
+        settle_times(root / 'releases' / release_id)
     return digest
