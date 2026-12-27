@@ -55,7 +55,8 @@ class Supervisor:
         self.guard = threading.RLock()
         self.job = threading.Lock()
         self.stage = ''
-        self.message = ''
+        self.message = ''  # The last job result.
+        self.check_error = ''
         self.token = secrets.token_hex(32)
         self.installed = activation.status()
         self.worker = None
@@ -69,8 +70,10 @@ class Supervisor:
         with self.guard:
             info, offer = self.installed, self.watcher.offer
             ready = not self.stage and info['phase'] == 'idle'
+            # A check error is temporary. It never hides a running or blocked job.
+            message = self.message if self.stage else self.check_error or self.message
             state = dict(installed_version=info['version'], component_versions=info['component_versions'],
-                         message=self.message, stage=self.stage)
+                         message=message, stage=self.stage)
             if ready:
                 state['token'] = self.token
                 if info['previous']:
@@ -85,12 +88,14 @@ class Supervisor:
             return
         try:
             require(self.installed['phase'] == 'idle', 'Recover the interrupted update first.')
-            self.watcher.poll(manual=manual)
+            if self.watcher.schedule.due(time.monotonic(), manual):
+                self.watcher.poll(manual=manual)
+                self.check_error = ''
             if manual:
                 self.message = ''
             return self.status()
         except (ValueError, OSError) as error:
-            self.message = error_text(error)
+            self.check_error = error_text(error)
             raise
         finally:
             self.job.release()
@@ -129,7 +134,7 @@ class Supervisor:
         require(params['release_id'] == expected and params['token'] == self.token,
                 'The selection changed. Review the current version.')
         self.token = secrets.token_hex(32)
-        self.message = ''
+        self.message = self.check_error = ''
         self.stage = 'Checking printer'
         self.worker = threading.Thread(target=self._change, args=(rollback, expected), daemon=False)
         try:

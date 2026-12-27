@@ -111,6 +111,38 @@ class ComponentJobs(unittest.TestCase):
         self.assertNotIn('token', blocked)
         self.rpc('check', fail=True)
 
+    def automatic_check(self, fail=None):
+        """Run one scheduled check, optionally with an unavailable feed."""
+        self.manager.watcher.schedule.next_check = 0
+        with patch.object(self.client, 'check', side_effect=fail, wraps=self.client.check):
+            if fail:
+                with self.assertRaises(type(fail)):
+                    self.manager.check()
+            else:
+                self.manager.check()
+        return self.rpc('status')
+
+    def test_next_successful_automatic_check_clears_a_check_error(self):
+        self.assertIn('Feed offline', self.automatic_check(ValueError('Feed offline'))['message'])
+        # A retry that is not due proves nothing.
+        self.manager.check()
+        self.assertIn('Feed offline', self.rpc('status')['message'])
+        state = self.automatic_check()
+        self.assertEqual(state['message'], '')
+        self.assertEqual(state['offer']['release_id'], self.id)
+
+    def test_check_errors_never_replace_a_job_result(self):
+        self.rpc('install', self.confirmed())
+        self.assertEqual(self.wait()['message'], 'Component update installed.')
+        self.assertIn('Feed offline', self.automatic_check(ValueError('Feed offline'))['message'])
+        self.assertEqual(self.automatic_check()['message'], 'Component update installed.')
+
+    def test_failed_recovery_warning_survives_automatic_checks(self):
+        self.runtime.health.side_effect = ValueError('cannot start')
+        self.rpc('install', self.confirmed())
+        self.assertIn('Do not print', self.wait()['message'])
+        self.assertIn('Do not print', self.automatic_check(ValueError('Feed offline'))['message'])
+
     def test_preflight_and_shared_maintenance_lock(self):
         params = self.confirmed()
         with maintenance(self.lock):
