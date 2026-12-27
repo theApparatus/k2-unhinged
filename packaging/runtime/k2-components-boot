@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+description="Recover an interrupted component switch before printer services start"
+
+depend() {
+    need k2-data-layout
+    before k2-klipper k2-camera k2-moonraker k2-touchscreen-backend k2-touchscreen
+}
+
+start() {
+    ebegin "Verifying K2 Unhinged components"
+    /usr/bin/python3 -IB /usr/libexec/k2-unhinged/component_service.py boot
+    eend $?
+}

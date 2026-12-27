@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="K2 Unhinged component updater"
+command="/usr/bin/python3"
+command_args="-IB /usr/libexec/k2-unhinged/component_service.py serve"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=3
+respawn_period=60
+umask="0022"
+
+depend() {
+    need k2-components-boot k2-system
+    after k2-network
+}

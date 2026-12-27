@@ -29,6 +29,8 @@ All documentation and supporting artifacts must follow the privacy and portabili
 
 ## Development guides
 
+- [K2 Unhinged component updater](development/component-updater.md) covers signing, touchscreen updates, installation and rollback.
+
 - [Software updates](distribution%20and%20updates/updates.md) explains when K2 System offers packages or a firmware upgrade.
 - [On-printer firmware upgrades](development/firmware-upgrades.md) covers staging, slot selection, trial boot, confirmation and recovery.
 

@@ -109,7 +109,7 @@ def check_payload_content(stream, path, *, allow_reference_text=False):
         tail = sample[-128:]
 
 
-def inspect_tree(archive, owners):
+def inspect_tree(archive, owners, *, allow_reference_paths=()):
     count = size = files = 0
     with tarfile.open(archive, "r:*") as bundle:
         for member in bundle:
@@ -136,7 +136,7 @@ def inspect_tree(archive, owners):
             if member.isfile():
                 files += 1
                 with bundle.extractfile(member) as stream:
-                    check_payload_content(stream, path)
+                    check_payload_content(stream, path, allow_reference_text=path in allow_reference_paths)
     require(files > 0, "Rootfs artifact contains no files")
 
 
