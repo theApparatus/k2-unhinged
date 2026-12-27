@@ -35,7 +35,7 @@ class ComponentJobs(unittest.TestCase):
         self.thread.start()
         self.addCleanup(self.server.shutdown)
 
-    def rpc(self, name, params=None, fail=False):
+    def rpc(self, name, params=None, fail=False, *, sent=None):
         request = dict(version=1, method='components.' + name)
         if params is not None:
             request['params'] = params
@@ -43,6 +43,8 @@ class ComponentJobs(unittest.TestCase):
             conn.settimeout(5)
             conn.connect(str(self.path))
             conn.sendall(json.dumps(request).encode() + b'\n')
+            if sent is not None:
+                sent.set()
             with conn.makefile('rb') as incoming:
                 reply = json.loads(incoming.readline())
         if fail:
@@ -158,6 +160,16 @@ class ComponentJobs(unittest.TestCase):
         self.rpc('automatic', fail=True)
         self.rpc('check', dict(url='ignored'), fail=True)
         self.rpc('status', dict(path='ignored'), fail=True)
-        with patch.object(server, 'peer_uid', return_value=os.getuid() + 1):
-            self.assertIn('Touchscreen', self.rpc('status', fail=True))
+        # Authorization precedes reading the request. Let sendall finish before
+        # reporting the wrong UID so the client can observe the denial.
+        sent = threading.Event()
+
+        def other_user(connection):
+            self.assertTrue(sent.wait(5), 'Client did not send the request')
+            return os.getuid() + 1
+
+        with patch.object(server, 'peer_uid', side_effect=other_user), \
+                patch.object(self.manager, 'request', wraps=self.manager.request) as dispatch:
+            self.assertIn('Touchscreen', self.rpc('status', fail=True, sent=sent))
+            dispatch.assert_not_called()
         self.assertFalse(self.runtime.method_calls)

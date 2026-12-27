@@ -38,6 +38,10 @@ class ComponentService(unittest.TestCase):
             (self.init / service).write_text('#!/sbin/openrc-run\n' + command + '\ndepend() {\n    need syslog\n}\n')
         self.source = self.d / 'runtime'
         fixtures.fixtures(self.source)
+        for name in ('__init__.py', 'itersolve.c', 'trapq.h'):
+            path = self.source / 'klipper/klippy/chelper' / name
+            path.write_bytes(b'source')
+            path.chmod(0o644)
         hashes = {}
         for name in manifest.COMPONENTS:
             output = self.d / (name + '.tar.gz')
@@ -76,6 +80,26 @@ class ComponentService(unittest.TestCase):
                         fs / 'usr/libexec/k2-unhinged'], check=True)
         with self.assertRaisesRegex(ValueError, 'new offline output'):
             self.build()
+
+    def test_assembled_klipper_never_needs_to_rebuild_helper(self):
+        self.build()
+        root = self.output / 'udisk' / image.ROOT.relative_to(image.MOUNT)
+        helper = root / 'current/klipper/klippy/chelper'
+        library = (helper / 'c_helper.so').stat().st_mtime_ns
+        for name in ('__init__.py', 'itersolve.c', 'trapq.h'):
+            self.assertLessEqual((helper / name).stat().st_mtime_ns, library)
+
+    def test_boot_prepares_runtime_when_web_selection_is_disabled(self):
+        from unittest.mock import patch
+        from component_updates import runtime
+        socket_dir = self.d / 'run'
+        with patch.object(runtime.server, 'SOCKET', socket_dir / 'components.sock'), \
+                patch.object(runtime.os, 'geteuid', return_value=0), \
+                patch.object(runtime, 'verify_storage', side_effect=RuntimeError('storage check')):
+            with self.assertRaisesRegex(RuntimeError, 'storage check'):
+                runtime.main('boot')
+        self.assertTrue(socket_dir.is_dir())
+        self.assertFalse(socket_dir.stat().st_mode & 0o022)
 
     def test_rejects_runtime_drift_no_partial_enrollment(self):
         (self.source / 'klipper/klippy/klippy.py').write_bytes(b'changed')

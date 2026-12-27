@@ -83,6 +83,10 @@ class ManagedPrinter(Printer):
 
 def main(action):
     require(action in ('boot', 'serve'), 'Expected boot or serve')
+    # With web selection disabled, Data Layout can finish before /run/k2-unlocked exists.
+    # Only create the missing directory. verify_storage rejects unsafe existing paths.
+    if action == 'boot' and os.geteuid() == 0:
+        server.SOCKET.parent.mkdir(mode=0o755, exist_ok=True)
     verify_storage()
     state = ROOT / 'state'
     client = Client(KEY, state / 'inventory.json', state, feed.github)

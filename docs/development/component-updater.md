@@ -138,7 +138,7 @@ python3 -B packaging/assemble_component_service.py \
   --output work/enrollment
 ```
 
-The output contains a `rootfs/` overlay and a separate `udisk/` baseline. The overlay selects the managed paths in the five init scripts, keeps the existing `conf.d` settings outside the changed trees and includes an early boot guard and updater service. Both outputs belong to the same installation. Preserve ownership as root, modes and relative links during image integration. Never overlay these files onto a running printer.
+The output contains a `rootfs/` overlay and a separate `udisk/` baseline. The overlay selects the managed paths in the five init scripts, keeps the existing `conf.d` settings outside the changed trees and includes an early boot guard and updater service. Both outputs belong to the same installation. Preserve root ownership, modes, relative links and file modification times during image integration. Klipper tries to rebuild its helper if a source file is newer than `c_helper.so`. Enrollment, activation and recovery normalize verified runtime files to the same timestamp. Never overlay these files onto a running printer.
 
 ## Health gates and recovery
 
