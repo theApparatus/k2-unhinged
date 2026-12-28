@@ -12,7 +12,7 @@ import tempfile
 
 from prepare_ota import MAX_MEMBERS, MAX_TREE_BYTES, archive_path, check_payload_content
 
-from . import bundles, staging
+from . import bundles, capacity, staging
 from .manifest import COMPONENTS, DIGEST, encode, require
 
 # Klipper recompiles its C helper when any source is newer than the library, which the
@@ -120,9 +120,10 @@ def _member(name, header):
 
 
 def _extract(stream, destination, name, entry, path):
-    require(shutil.disk_usage(destination).free >= staging.RESERVE + entry.size,
-            'Insufficient free space for component runtime')
     target = destination / path
+    cost = capacity.Cost()
+    cost.add(entry.size, os.statvfs(destination).f_frsize)
+    cost.require_available(destination)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open('xb+') as out:
         remaining = entry.size
@@ -143,10 +144,14 @@ def _extract(stream, destination, name, entry, path):
     require(stream.read(pad) == bytes(pad), 'Invalid runtime file padding')
 
 
-def _extract_bundle(stream, destination, name):
+def _extract_bundle(stream, destination, name, *, measure=None):
     total = 0
     present = set()
-    destination.mkdir()
+    directories = set()
+    if measure is None:
+        destination.mkdir()
+    else:
+        measure.add(0)
     while True:
         header = stream.read(tarfile.BLOCKSIZE)
         if header == bytes(tarfile.BLOCKSIZE):
@@ -158,14 +163,24 @@ def _extract_bundle(stream, destination, name):
         total += entry.size
         require(path not in present and len(present) < MAX_MEMBERS, 'Duplicate or excess runtime file')
         require(entry.size >= 0 and total <= MAX_TREE_BYTES, 'Component runtime too large')
-        _extract(stream, destination, name, entry, path)
+        if measure is None:
+            _extract(stream, destination, name, entry, path)
+        else:
+            measure.add(entry.size, os.statvfs(destination.parent).f_frsize)
+            directories.update(Path(path).parents)
+            # Gzip seek can silently stop before the requested offset.
+            end = stream.tell() + entry.size + (-entry.size % tarfile.BLOCKSIZE)
+            require(stream.seek(end) == end, 'Incomplete runtime file')
         present.add(path)
+    if measure is not None:
+        for _ in directories:
+            measure.add(0)
     require(bundles.REQUIRED[name] <= present, 'Incomplete component runtime')
     if name == 'touchscreen':
         require(any(path.startswith('assets/') for path in present), 'Missing touchscreen assets')
 
 
-def _unpack(archive, destination, name, expected):
+def _unpack(archive, destination, name, expected, *, measure=None):
     with open_regular(archive) as source:
         require(0 < os.fstat(source.fileno()).st_size <= bundles.MAX_ASSET_SIZE
                 and hashlib.file_digest(source, 'sha256').hexdigest() == expected,
@@ -173,7 +188,7 @@ def _unpack(archive, destination, name, expected):
         source.seek(0)
         try:
             with gzip.GzipFile(fileobj=source, mode='rb') as stream:
-                _extract_bundle(stream, destination / name, name)
+                _extract_bundle(stream, destination / name, name, measure=measure)
         except (tarfile.TarError, EOFError, gzip.BadGzipFile) as error:
             raise ValueError('Invalid runtime archive') from error
 
@@ -233,12 +248,22 @@ def prepare(root, release_id, inventory, source, *, baseline=False):
     with tempfile.TemporaryDirectory(dir=managed, prefix='scratch-') as scratch:
         generation = Path(scratch) / 'runtime'
         generation.mkdir()
-        for name in COMPONENTS:
-            archive = (Path(scratch) if baseline else source) / (name + '.tar.gz')
-            if baseline:
+        if baseline:
+            for name in COMPONENTS:
+                archive = Path(scratch) / (name + '.tar.gz')
                 bundles.build_bundle(name, source / name, archive)
                 archive.chmod(0o600)
-            _unpack(archive, generation, name, inventory['components'][name])
+        # A compressed asset may be far smaller than the expanded tree. Check
+        # the entire cost with current and rollback sets still present.
+        archives = Path(scratch) if baseline else source
+        cost = capacity.Cost()
+        for name in COMPONENTS:
+            _unpack(archives / (name + '.tar.gz'), generation, name,
+                    inventory['components'][name], measure=cost)
+        cost.require_available(generation)
+        for name in COMPONENTS:
+            _unpack(archives / (name + '.tar.gz'), generation, name, inventory['components'][name])
+        capacity.Cost().require_available(generation)
         for directory, _, _ in os.walk(generation, topdown=False, onerror=_walk_failed):
             os.chmod(directory, 0o755)
             sync_directory(directory)

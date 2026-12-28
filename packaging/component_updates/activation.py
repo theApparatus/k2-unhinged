@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import generations, signing, staging
+from . import coordination, generations, signing, staging
 from .client import Offer, eligible
 from .manifest import (COMPONENTS, DIGEST, MAX_METADATA, decode, encode, fields, matches,
                        require, validate_inventory)
@@ -59,10 +59,13 @@ def _link(record):
 class Activation:
     """The caller holds the maintenance lock. Runtime callbacks raise on failure."""
 
-    def __init__(self, client, root: Path, runtime):
+    def __init__(self, client, root: Path, runtime, *, gate=None, require_gateway=False, verify_runtime=None):
         self.client = client
         self.root = root
         self.runtime = runtime
+        self.gate = gate
+        self.require_gateway = require_gateway
+        self.verify_runtime = verify_runtime
         self.journal = client.state / 'activation.json'
         self.current = self.root / 'current'
 
@@ -94,6 +97,10 @@ class Activation:
         directory = self.root / _link(record)
         require(generations.fingerprint(directory) == record['tree'], 'Installed runtime changed')
         generations.settle_times(directory)
+        if self.verify_runtime:
+            self.verify_runtime(directory)
+        if self.require_gateway:
+            coordination.compatible(directory)
 
     def _collect(self):
         try:
@@ -141,6 +148,7 @@ class Activation:
             tree = generations.prepare(self.root, identity, inventory, source, baseline=True)
             baseline = dict(id=identity, tree=tree, inventory=inventory, version='Original',
                             components=inventory['components'])
+            self._verify(baseline)
             journal = dict(phase='enrolling', current=baseline, previous=None, pending=None)
             _save(self.journal, journal)
             self._select(baseline)
@@ -192,7 +200,25 @@ class Activation:
         _save(self.journal, dict(journal, phase='idle', pending=None))
 
     def _switch(self, journal, candidate, previous):
+        if self.require_gateway or self.verify_runtime:
+            self._verify(candidate)
         self.runtime.preflight()
+        if not self.gate:
+            return self._trial(journal, candidate, previous, None)
+        # Never wait on an in-flight client or close admission during download.
+        with self.gate.exclusive() as lease:
+            self.runtime.preflight()
+            lease.pause()
+            return self._trial(journal, candidate, previous, lease)
+
+    def _ready(self, lease):
+        if lease:
+            self._active()
+            if self.require_gateway:
+                self.runtime.gateway_ready()
+            lease.ready()
+
+    def _trial(self, journal, candidate, previous, lease):
         _save(self.journal, dict(journal, phase='stopping', pending=candidate))
         try:
             self.runtime.stop()
@@ -210,9 +236,11 @@ class Activation:
                 raise  # A confirmed generation may already be accepting print jobs.
             selected = os.readlink(self.current) == _link(candidate)
             self._recover(interrupted, offline=False)
+            self._ready(lease)
             if selected:
                 raise TrialRestored('Component trial failed. Previous runtime restored.') from error
             raise
+        self._ready(lease)
         return candidate['id']
 
     def _recover(self, journal, offline):
@@ -241,9 +269,16 @@ class Activation:
         _save(self.journal, dict(journal, phase='idle', pending=None))
         return active['id']
 
-    def recover(self, *, offline=False):
-        """Use offline=True only at early boot, before any affected services run."""
+    def recover(self, *, offline=False, allow_ready=True):
+        """At boot recover files only. Runtime checks the gateway before opening MCP."""
         with transaction(self.client.state):
-            result = self._recover(self._read_journal(), offline)
+            if not self.gate:
+                result = self._recover(self._read_journal(), offline)
+            else:
+                with self.gate.exclusive(recovery=True) as lease:
+                    lease.pause()
+                    result = self._recover(self._read_journal(), offline)
+                    if allow_ready:
+                        self._ready(lease)
             self._collect()
             return result

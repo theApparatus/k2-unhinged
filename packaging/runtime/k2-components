@@ -10,5 +10,5 @@ umask="0022"
 
 depend() {
     need k2-components-boot k2-system
-    after k2-network
+    after k2-network k2-mcp k2-touchscreen-backend k2-moonraker
 }

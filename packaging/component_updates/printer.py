@@ -1,16 +1,18 @@
 """Linux service controls used only inside an exclusive component transaction."""
 
 import configparser
+import json
 import os
 from pathlib import Path
 import pwd
 import socket
 import stat
+import struct
 import subprocess
 import time
 
-from .manifest import require
-from .readiness import check_klipper
+from .manifest import require, unique_object
+from .readiness import check_klipper, check_trial_job
 
 SERVICES = ('k2-klipper', 'k2-camera', 'k2-touchscreen-backend', 'k2-touchscreen')
 JOBS = 'k2-moonraker'
@@ -135,6 +137,35 @@ def _runtime(current):
         raise ValueError('Could not verify running components and camera protection') from None
 
 
+def _check_screen_state(state, *, connected):
+    require(isinstance(state, dict) and isinstance(state.get('bed_screws'), dict)
+            and state['bed_screws'].get('active') is False and state.get('operations') == []
+            and state.get('operation', True) is None and state.get('manual_load') is None
+            and not state.get('hardware_stage') and not state.get('klipper_restarting')
+            and not (state.get('platform') or {}).get('starting_file')
+            and not state.get('filament_activity'), 'Finish local operations before updating')
+    if connected:
+        require(state.get('connected') is True and state.get('stream') is True and not state.get('error'),
+                'Wait for touchscreen connection')
+
+
+def check_screen(*, connected):
+    """Read a fresh snapshot. Never send a view change or acquire UI ownership."""
+    try:
+        with socket.socket(socket.AF_UNIX) as channel:
+            channel.settimeout(3)
+            channel.connect(str(SCREEN))
+            raw = channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i'))
+            require(struct.unpack('3i', raw)[1] == pwd.getpwnam('touchscreen').pw_uid,
+                    'Unexpected touchscreen peer')
+            with channel.makefile('rb') as source:
+                line = source.readline(4 * 1024 * 1024)
+        require(line.endswith(b'\n'), 'Missing touchscreen status')
+        _check_screen_state(json.loads(line, object_pairs_hook=unique_object), connected=connected)
+    except (OSError, AttributeError, KeyError, UnicodeError, RecursionError, json.JSONDecodeError):
+        raise ValueError('Could not verify local operations') from None
+
+
 class Printer:
     def __init__(self, current: Path):
         self.current = current
@@ -151,10 +182,15 @@ class Printer:
         require(_rc(JOBS, 'status') == 0, 'Moonraker is unavailable')
         self.policy = self._check()
 
+    def check_local(self, *, connected):
+        check_screen(connected=connected)
+
     def stop(self):
         require(self.policy is not None, 'Check printer readiness first')
+        self.check_local(connected=True)
         _ensure(JOBS, False)
         check_klipper()
+        self.check_local(connected=False)
         for service in reversed(SERVICES):
             if service == 'k2-klipper':
                 _blocked()
@@ -171,6 +207,7 @@ class Printer:
     def stop_failed(self):
         """A failed trial may have no Klipper socket. Jobs must still be blocked."""
         _blocked()
+        check_trial_job()
         for service in reversed(SERVICES):
             _ensure(service, False)
         _blocked()

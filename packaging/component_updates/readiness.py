@@ -16,6 +16,7 @@ COUNTERS = ('send_errors', 'reader_errors', 'crc_errors', 'unmatched', 'disconne
 BUS_WINDOW = 10
 OBJECTS = {
     'webhooks': ['state'], 'print_stats': ['state'], 'idle_timeout': ['state'],
+    'virtual_sdcard': ['is_active', 'file_path'],
     'pause_resume': ['is_paused'], 'manual_probe': ['is_active'], 'nozzle_brush': ['stage'],
     'configfile': ['save_config_pending', 'warnings'],
     'motor_control': ['motor_ready', 'is_homing', 'line_hold', 'cut',
@@ -93,8 +94,19 @@ def _cfs(status):
             'Check the CFS and motor cable')
 
 
+def _no_job(status):
+    # A file can be open while print_stats is still in standby and the
+    # virtual SD work timer has not started yet.
+    sd = status['virtual_sdcard']
+    require(sd['is_active'] is False and sd['file_path'] is None
+            and status['pause_resume']['is_paused'] is False
+            and status['print_stats']['state'] not in ('printing', 'paused'),
+            'A print is loaded, active or paused')
+
+
 def check_status(status):
     try:
+        _no_job(status)
         require(status['webhooks']['state'] == 'ready'
                 and status['print_stats']['state'] in ('standby', 'complete', 'cancelled')
                 and status['idle_timeout']['state'] in ('Idle', 'Ready')
@@ -133,7 +145,7 @@ def _query(client):
     return reply['result']
 
 
-def _sample():
+def _sample(validate=check_status):
     """Query Klippy directly, including after Moonraker has stopped accepting jobs."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
@@ -143,10 +155,16 @@ def _sample():
         # Klipper's get_monotonic() uses CLOCK_MONOTONIC_RAW, not CLOCK_MONOTONIC.
         age = time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - _number(result['eventtime'])
         require(0 <= age < 3, 'Stale printer status')
-        check_status(result['status'])
+        validate(result['status'])
         return result['status']
     except (OSError, KeyError, TypeError, OverflowError, RecursionError, json.JSONDecodeError):
         raise ValueError('Could not verify printer status') from None
+
+
+def check_trial_job():
+    """Never interrupt a queued job during online recovery of a failed trial."""
+    if KLIPPY.is_socket():
+        _sample(_no_job)
 
 
 def check_klipper():

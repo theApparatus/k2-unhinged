@@ -3,7 +3,7 @@ description="Recover an interrupted component switch before printer services sta
 
 depend() {
     need k2-data-layout
-    before k2-klipper k2-camera k2-moonraker k2-touchscreen-backend k2-touchscreen
+    before k2-mcp k2-klipper k2-camera k2-moonraker k2-touchscreen-backend k2-touchscreen
 }
 
 start() {

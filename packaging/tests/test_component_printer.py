@@ -24,6 +24,7 @@ def status(loaded=-1, address=1):
                load_path=dict(source_slot=loaded if loaded >= 0 else None))
     return {
         'webhooks': dict(state='ready'), 'print_stats': dict(state='standby'),
+        'virtual_sdcard': dict(is_active=False, file_path=None),
         'idle_timeout': dict(state='Idle'), 'pause_resume': dict(is_paused=False),
         'manual_probe': dict(is_active=False), 'nozzle_brush': dict(stage='idle'),
         'motor_control': dict(motor_ready=True, is_homing=False, line_hold=False, cut=dict(active=False),
@@ -79,6 +80,7 @@ class PrinterReadinessTests(unittest.TestCase):
     def test_rejects_activity_faults_and_inconsistent_sensor_data(self):
         invalid = [
             ('print_stats', 'state', 'printing'), ('print_stats', 'state', 'paused'),
+            ('virtual_sdcard', 'file_path', 'queued.gcode'), ('virtual_sdcard', 'is_active', True),
             ('idle_timeout', 'state', 'Printing'), ('manual_probe', 'is_active', True),
             ('pause_resume', 'is_paused', True), ('nozzle_brush', 'stage', 'brushing'),
             ('configfile', 'save_config_pending', True), ('motor_control', 'is_homing', True),
@@ -176,6 +178,7 @@ class ServiceControlTests(unittest.TestCase):
         self.live = self.enterContext(patch.object(printer, 'check_klipper'))
         self.policy = self.enterContext(patch.object(printer, '_runtime', return_value=('', None)))
         self.enterContext(patch.object(printer.time, 'sleep'))
+        self.local = self.enterContext(patch.object(printer, 'check_screen'))
 
     def command(self, name, action):
         if action == 'status':
@@ -203,6 +206,15 @@ class ServiceControlTests(unittest.TestCase):
         self.runtime.resume()
         self.assertEqual(self.changes[-1], (printer.JOBS, 'start'))
 
+    def test_new_local_operation_prevents_stopping_screen(self):
+        self.runtime.preflight()
+        self.local.side_effect = [None, ValueError('finish local operations')]
+        with self.assertRaisesRegex(ValueError, 'local operations'):
+            self.runtime.stop()
+        self.assertEqual(self.changes, [(printer.JOBS,'stop')])
+        self.runtime.recover_stop()
+        self.assertEqual(self.active, {*printer.SERVICES, printer.JOBS})
+
     def test_activity_after_stopping_submissions_never_stops_klipper(self):
         self.runtime.preflight()
         self.live.side_effect = [None, ValueError('busy')]
@@ -211,6 +223,17 @@ class ServiceControlTests(unittest.TestCase):
         self.runtime.recover_stop()
         self.assertNotIn(('k2-klipper', 'stop'), self.changes)
         self.assertEqual(self.active, {*printer.SERVICES, printer.JOBS})
+
+    def test_failed_trial_rejects_loaded_file_before_any_stop(self):
+        self.active.remove(printer.JOBS)
+        loaded = status()
+        loaded['virtual_sdcard']['file_path'] = 'queued.gcode'
+        with patch.object(readiness, 'KLIPPY') as path, \
+                patch.object(readiness, '_sample', side_effect=lambda validate:validate(loaded)):
+            path.is_socket.return_value = True
+            with self.assertRaisesRegex(ValueError, 'loaded'):
+                self.runtime.stop_failed()
+        self.assertEqual(self.changes, [])
 
     def test_failed_trial_requires_closed_jobs_and_can_stop_partial_services(self):
         with self.assertRaises(ValueError):

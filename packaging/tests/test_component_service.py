@@ -38,29 +38,39 @@ class ComponentService(unittest.TestCase):
             (self.init / service).write_text('#!/sbin/openrc-run\n' + command + '\ndepend() {\n    need syslog\n}\n')
         self.source = self.d / 'runtime'
         fixtures.fixtures(self.source)
+        for name in ('k2-camera-snapshot', 'k2-camera-snapshot-hw'):
+            path = self.source / 'camera' / name
+            path.write_bytes(fixtures.ARM)
+            path.chmod(0o755)
         for name in ('__init__.py', 'itersolve.c', 'trapq.h'):
             path = self.source / 'klipper/klippy/chelper' / name
             path.write_bytes(b'source')
             path.chmod(0o644)
-        hashes = {}
-        for name in manifest.COMPONENTS:
-            output = self.d / (name + '.tar.gz')
-            bundles.build_bundle(name, self.source / name, output)
-            hashes[name] = hashlib.sha256(output.read_bytes()).hexdigest()
-        self.inventory.write_bytes(manifest.encode(dict(target=fixtures.TARGET, components=hashes, sequence=0)))
+        self.write_inventory()
         self.key = self.d / 'public.pem'
         secret = self.d / 'private.pem'
         subprocess.run(['openssl', 'genpkey', '-algorithm', 'Ed25519', '-out', secret], check=True)
         subprocess.run(['openssl', 'pkey', '-in', secret, '-pubout', '-out', self.key], check=True)
+
+    def write_inventory(self):
+        hashes = {}
+        for name in manifest.COMPONENTS:
+            output = self.d / (name + '.tar.gz')
+            output.unlink(missing_ok=True)
+            bundles.build_bundle(name, self.source / name, output)
+            hashes[name] = hashlib.sha256(output.read_bytes()).hexdigest()
+        self.inventory.write_bytes(manifest.encode(dict(target=fixtures.TARGET, components=hashes, sequence=0)))
 
     def build(self):
         return image.assemble(self.output, self.source, self.inventory, self.init, self.key)
 
     def test_enrolled_baseline_has_service_dependencies_and_working_rollback_root(self):
         selected = self.build()
-        root = self.output / 'udisk' / image.ROOT.relative_to(image.MOUNT)
+        root = self.output / 'rootfs' / image.ROOT.relative_to('/')
         fs = self.output / 'rootfs'
-        state = root / 'state'
+        state = self.output / 'udisk' / image.DATA_ROOT.relative_to(image.MOUNT) / 'state'
+        self.assertFalse((root / 'state').exists())
+        self.assertFalse((state.parent / 'current').exists())
         public = fs / 'etc/k2-unhinged/components.pub'
         self.assertEqual(public.read_bytes(), self.key.read_bytes())
         client = Client(public, state / 'inventory.json', state, None)
@@ -81,9 +91,40 @@ class ComponentService(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'new offline output'):
             self.build()
 
+    def test_capacity_and_camera_helper_checked_before_publication(self):
+        with self.assertRaisesRegex(ValueError,'Insufficient system space'):
+            image.assemble(self.output, self.source, self.inventory, self.init, self.key,
+                           system_free_bytes=1, system_free_inodes=10000)
+        self.assertFalse(self.output.exists())
+        (self.source / 'camera/k2-camera-snapshot').unlink()
+        self.write_inventory()
+        with self.assertRaisesRegex(ValueError,'snapshot'):
+            self.build()
+        self.assertFalse(self.output.exists())
+
+    def test_joint_enrollment_requires_protocol_and_outputs_marker(self):
+        backend = self.source / 'touchscreen/backend'
+        for file in ('control_actions.py','mcp_pairing.py','control_gateway.py'):
+            (backend / file).write_text('MCP_GATEWAY_VERSION = 1')
+            (backend / file).chmod(0o644)
+        self.write_inventory()
+        with self.assertRaisesRegex(ValueError,'gateway version'):
+            image.assemble(self.output, self.source, self.inventory, self.init, self.key, with_mcp=True)
+        self.assertFalse(self.output.exists())
+        (backend / 'control_gateway.py').write_text('MCP_GATEWAY_VERSION = 2')
+        self.write_inventory()
+        image.assemble(self.output, self.source, self.inventory, self.init, self.key, with_mcp=True,
+                       system_free_bytes=64<<20,system_free_inodes=12000,extra_system_bytes=10<<20)
+        marker = self.output / 'rootfs/etc/k2-unhinged/components-require-mcp'
+        self.assertEqual(marker.read_bytes(),b'1\n')
+        self.assertEqual(marker.stat().st_mode & 0o777,0o644)
+        budget = manifest.decode((self.output/'capacity.json').read_bytes())
+        self.assertTrue(budget['capacity_checked'])
+        self.assertGreater(budget['required_system_bytes'],budget['generation_bytes']*3 + (10<<20))
+
     def test_assembled_klipper_never_needs_to_rebuild_helper(self):
         self.build()
-        root = self.output / 'udisk' / image.ROOT.relative_to(image.MOUNT)
+        root = self.output / 'rootfs' / image.ROOT.relative_to('/')
         helper = root / 'current/klipper/klippy/chelper'
         library = (helper / 'c_helper.so').stat().st_mtime_ns
         for name in ('__init__.py', 'itersolve.c', 'trapq.h'):
@@ -95,6 +136,7 @@ class ComponentService(unittest.TestCase):
         socket_dir = self.d / 'run'
         with patch.object(runtime.server, 'SOCKET', socket_dir / 'components.sock'), \
                 patch.object(runtime.os, 'geteuid', return_value=0), \
+                patch.object(runtime, '_directory', return_value=socket_dir.parent.stat()), \
                 patch.object(runtime, 'verify_storage', side_effect=RuntimeError('storage check')):
             with self.assertRaisesRegex(RuntimeError, 'storage check'):
                 runtime.main('boot')

@@ -8,12 +8,12 @@ from pathlib import Path
 import tarfile
 import tempfile
 
-from component_updates import signing
+from component_updates import capacity, signing
 from component_updates.activation import Activation
 from component_updates.client import Client
 from component_updates.manifest import MAX_METADATA, decode, encode, require, validate_inventory
 from component_updates.printer import SERVICES, JOBS
-from component_updates.runtime import ROOT, MOUNT
+from component_updates.runtime import ROOT, DATA_ROOT, MOUNT, MCP_REQUIRED, verify_runtime
 from prepare_ota import check_payload_content
 
 HERE = Path(__file__).resolve().parent
@@ -81,7 +81,8 @@ def overlay(rootfs, init, public_key):
         (runlevel / name).symlink_to('../../init.d/' + name)
 
 
-def assemble(output, source, inventory, init, public_key):
+def assemble(output, source, inventory, init, public_key, *, with_mcp=False, system_free_bytes=None,
+             system_free_inodes=None, extra_system_bytes=0, extra_system_inodes=0):
     require(not os.path.lexists(output), 'Use a new offline output directory')
     require(not output.resolve().is_relative_to(source.resolve()), 'Keep output outside runtime inputs')
     with inventory.open('rb') as stream:
@@ -93,16 +94,25 @@ def assemble(output, source, inventory, init, public_key):
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         build = Path(temporary) / 'build'
         overlay(build / 'rootfs', init, public_key)
-        root = build / 'udisk' / ROOT.relative_to(MOUNT)
+        if with_mcp:
+            write(build / 'rootfs' / MCP_REQUIRED.relative_to('/'), b'1\n')
+        root = build / 'rootfs' / ROOT.relative_to('/')
         root.mkdir(parents=True)
-        root.chmod(0o755)
-        state = root / 'state'
-        state.mkdir(mode=0o700)
+        state = build / 'udisk' / DATA_ROOT.relative_to(MOUNT) / 'state'
+        state.mkdir(mode=0o700, parents=True)
         client = Client(public_key, state / 'inventory.json', state, None)
         write(client.inventory, encode(baseline), 0o600)
-        activation = Activation(client, root, None)
+        # Set modes independently of the build host's umask.
+        for path in build.rglob('*'):
+            if not path.is_symlink() and path.is_dir():
+                path.chmod(0o700 if path == state else 0o755)
+        activation = Activation(client, root, None, require_gateway=with_mcp,
+                                verify_runtime=verify_runtime)
         identity = activation.enroll(source)
         require(activation.recover(offline=True) == identity, 'Baseline recovery failed')
+        budget = capacity.enrollment(build, root / 'releases' / identity, system_free_bytes,
+                                     system_free_inodes, extra_system_bytes, extra_system_inodes)
+        write(build / 'capacity.json', encode(budget))
         require(not os.path.lexists(output), 'Output already exists')
         build.rename(output)
     return identity
@@ -112,6 +122,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('output', 'source', 'inventory', 'init', 'public-key'):
         parser.add_argument('--' + key, required=True, type=Path)
+    parser.add_argument('--with-mcp', action='store_true')
+    parser.add_argument('--system-free-bytes', type=int)
+    parser.add_argument('--system-free-inodes', type=int)
+    parser.add_argument('--extra-system-bytes', type=int, default=0)
+    parser.add_argument('--extra-system-inodes', type=int, default=0)
     try:
         print(assemble(**vars(parser.parse_args())))
     except (ValueError, OSError, tarfile.TarError) as error:
