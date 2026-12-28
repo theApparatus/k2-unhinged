@@ -1,8 +1,8 @@
 # Touchscreen gallery
 
-[Back to K2 Unhinged](../../README.md) · [Bed screw walkthrough](#bed-screw-walkthrough)
+[Back to K2 Unhinged](../../README.md) · [Fans on Home](#fans) · [Bed screw walkthrough](#bed-screw-walkthrough)
 
-These 41 comparisons show the same sample jobs, temperatures and spool choices in both layouts. The original is [K2 Unlocked Touchscreen v1.12.1](https://github.com/carmanspb/k2-unlocked-touchscreen/tree/v1.12.1). The right column shows the K2 Unhinged development build.
+These 45 comparisons show the same sample jobs, temperatures and spool choices in both layouts. The original is [K2 Unlocked Touchscreen v1.12.1](https://github.com/carmanspb/k2-unlocked-touchscreen/tree/v1.12.1). The right column shows the K2 Unhinged development build.
 
 Both native renderers produced 800 × 480 screenshots with simulated printer data. Open any image for the full-size view. Some controls shown here are experimental.
 
@@ -59,6 +59,38 @@ Both native renderers produced 800 × 480 screenshots with simulated printer dat
 | K2 Unlocked | K2 Unhinged |
 | --- | --- |
 | ![K2 Unlocked — A job at layer 100 of 250](../../assets/unhinged/original/printing.png) | ![K2 Unhinged — A job at layer 100 of 250](../../assets/unhinged/printing.png) |
+
+### Fans
+
+Tap the fan reading on **Home** during a print. K2 Unlocked opens the Fans page. K2 Unhinged replaces the model preview with fan controls and keeps the print controls visible. Choose **Part**, **Side** or **Exhaust**, then use the slider, the ±5 buttons or the numeric keypad.
+
+| K2 Unlocked | K2 Unhinged |
+| --- | --- |
+| ![K2 Unlocked — Tapping the fan reading on Home opens the full Fans page](../../assets/unhinged/original/home-fans.png) | ![K2 Unhinged — Home fan editor with Part, Side and Exhaust tabs next to print progress, Stop and Pause](../../assets/unhinged/home-fans.png) |
+
+| K2 Unhinged · Side fan | K2 Unhinged · Chamber exhaust |
+| --- | --- |
+| ![Side fan set to 25 percent on Home](../../assets/unhinged/home-side.png) | ![Exhaust minimum set to zero with automatic cooling active](../../assets/unhinged/home-exhaust.png) |
+
+**Exhaust** sets a minimum speed. At 0% the printer can still run the fan automatically. The [full Fans page](#full-fans-page) remains available from the controls menu.
+
+### Nozzle temperature during a print
+
+| K2 Unlocked | K2 Unhinged |
+| --- | --- |
+| ![K2 Unlocked — Nozzle temperature dialog over the print screen](../../assets/unhinged/original/home-nozzle.png) | ![K2 Unhinged — Nozzle temperature editor beside the print controls](../../assets/unhinged/home-nozzle.png) |
+
+### Bed temperature during a print
+
+| K2 Unlocked | K2 Unhinged |
+| --- | --- |
+| ![K2 Unlocked — Bed temperature dialog over the print screen](../../assets/unhinged/original/home-bed.png) | ![K2 Unhinged — Bed temperature editor beside the print controls](../../assets/unhinged/home-bed.png) |
+
+### Chamber temperature during a print
+
+| K2 Unlocked | K2 Unhinged |
+| --- | --- |
+| ![K2 Unlocked — Chamber temperature dialog over the print screen](../../assets/unhinged/original/home-chamber.png) | ![K2 Unhinged — Chamber temperature editor beside the print controls](../../assets/unhinged/home-chamber.png) |
 
 ### Skip an object
 
@@ -160,7 +192,9 @@ Both native renderers produced 800 × 480 screenshots with simulated printer dat
 | --- | --- |
 | ![K2 Unlocked — Nozzle controls opened from Home](../../assets/unhinged/original/temperature.png) | ![K2 Unhinged — Nozzle controls opened from Home](../../assets/unhinged/temperature.png) |
 
-### Fans
+### Full Fans page
+
+The standalone page shows all three sliders. For controls beside the active print, see [Fans on Home](#fans).
 
 | K2 Unlocked | K2 Unhinged |
 | --- | --- |
