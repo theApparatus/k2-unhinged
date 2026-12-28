@@ -1,27 +1,27 @@
 # K2 Unhinged
 
-I’m building a fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. I’m bringing over work from the private firmware I built for my own printer. I want to be able to walk up to the machine, see what it’s doing and know what I can do next.
+K2 Unhinged is my fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. I’m porting features from my own K2 firmware, starting with the touchscreen, filament handling and bed calibration.
 
 **Source only.** There’s no K2 Unhinged installer or OTA release yet. The installer and release files in this repository still target K2 Unlocked. I test on one K2 Plus with a CFS.
 
-[Compare 41 screens](docs/unhinged/screens.md) · [Walk through bed calibration](docs/unhinged/screens.md#bed-screw-walkthrough) · [My earlier K2 work](#my-earlier-k2-work) · [Where this is going](#where-this-is-going)
+[Touchscreen comparisons](docs/unhinged/screens.md) · [Bed screw calibration](#bed-screw-calibration) · [Previous K2 work](#previous-k2-work) · [Development roadmap](#development-roadmap)
 
-## What changes on the touchscreen?
+## Touchscreen comparison
 
 | K2 Unlocked | K2 Unhinged |
 | --- | --- |
 | ![Original print status with model and progress bar](assets/unhinged/original/printing.png) | ![Larger model preview with layer count, active spool and print controls](assets/unhinged/printing.png) |
 | ![Original mapping with orange and purple swatches](assets/unhinged/original/color-check.png) | ![Orange requested, purple selected, with a different color warning](assets/unhinged/color-check.png) |
 
-In the second row, the file asks for **orange PLA** and the selected spool holds **purple PLA**. The material matches. The color doesn’t. I added names and a warning so you can catch that before printing, even if the two swatches look the same to you.
+The second example shows a file that calls for **orange PLA** with **purple PLA** selected. K2 Unhinged labels both colors and flags the mismatch before printing, even when the material types match.
 
 - **Before printing**, preview the model and check which spool each part of the job will use.
 - **During a print**, see the active spool, change fan speeds or pick a failed object by number and skip it.
-- **When something stops**, see which part of the printer needs attention. During a manual load, **Stop loading** asks the feeder to stop at the next checkpoint.
+- **Fault messages** identify the affected part and suggest checks. During a manual load, **Stop loading** asks the feeder to stop at the next checkpoint.
 
 [See the full comparison gallery](docs/unhinged/screens.md) for filament, motion, heating, calibration, maintenance and settings. The original views come from K2 Unlocked Touchscreen v1.12.1. Both columns use the same demo data. The right column shows work in development, including features ahead of the public component branches.
 
-## Did that last turn help?
+## Bed screw calibration
 
 The experimental bed screw wizard shows which corner to adjust, when to let the bed settle and how the measurements have changed so far.
 
@@ -39,15 +39,15 @@ These are simulated measurements. [See the full sequence](docs/unhinged/screens.
 
 **Experimental.** Bed screw adjustment requires a special build and heats and moves the printer. Stay with it. Live adjustment waits for a hands-clear confirmation between turns and measurements. Physical testing is still in progress.
 
-## My earlier K2 work
+## Previous K2 work
 
-Before K2 Unhinged, I wanted to understand how the K2 Plus talks to its motors and the Creality Filament System (CFS). I wrote tools to decode the messages on the RS485 bus, then ran my own motor and filament control modules on the printer. I also built a native touchscreen in LVGL, with a spool editor and a live chamber camera view.
+I wrote tools to decode RS485 messages between the K2 Plus, its motors and the Creality Filament System (CFS). I used those tools to develop and test my own motor and filament control modules on the printer. I also built a native LVGL touchscreen with a spool editor and a live view from the chamber camera.
 
-One of my early two-color tests was supposed to switch from orange to yellow. The yellow never showed up. On the repeat, the chamber camera caught the nozzle laying down yellow on the orange test piece. That’s the kind of feedback I want on the screen itself. If a spool change stalls, I want to know how far the filament got and what to check next.
+I used the camera to verify tool changes. In one early test, the printed part was entirely orange despite a scheduled switch to yellow. On the next run, the footage showed the nozzle depositing yellow filament on the orange base.
 
 K2 Unlocked has also merged four of my contributions. They cover [purge amounts when slicer settings conflict](https://github.com/carmanspb/k2-unlocked-klipper/pull/170), [an optional shake during nozzle cleaning](https://github.com/carmanspb/k2-unlocked-klipper/pull/175), [keeping a filament load running during a status check](https://github.com/carmanspb/k2-unlocked-klipper/pull/178) and [logging a bed soak just once](https://github.com/carmanspb/k2-unlocked-touchscreen/pull/220).
 
-## Where this is going
+## Development roadmap
 
 | Area | Next step |
 | --- | --- |
