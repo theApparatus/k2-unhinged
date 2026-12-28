@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 386" width="800" height="386" role="img" aria-labelledby="title desc">
+  <title id="title">Virtual K2 Plus test setup</title>
+  <desc id="desc">In the ARM test, Moonraker queried Klipper through a local socket. Virtual serial ports connected Klipper to software models of the mainboard, toolhead and shared motor and CFS bus.</desc>
+  <rect width="800" height="386" rx="16" fill="#101b2b"/>
+  <g fill="none" stroke="#8faac5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M276 90H524 M286 82l-10 8 10 8 M514 82l10 8-10 8"/>
+    <path d="M649 134V168H400V187 M400 187l-7-9m7 9 7-9 M642 143l7-9 7 9"/>
+    <path d="M400 233V255 M146 275v-20h508v20 M400 255v20"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#f4f8ff">
+    <text x="400" y="31" font-size="17" font-weight="bold" letter-spacing="2" fill="#78ddff">ARM SOFTWARE UNDER QEMU</text>
+    <g fill="#183750" stroke="#68dcfc" stroke-width="2">
+      <rect x="28" y="48" width="246" height="86" rx="11"/>
+      <rect x="526" y="48" width="246" height="86" rx="11"/>
+    </g>
+    <g font-size="25" font-weight="bold">
+      <text x="151" y="85">Moonraker</text>
+      <text x="649" y="85">Klipper</text>
+    </g>
+    <g fill="#c6d8e9" font-size="19">
+      <text x="151" y="113">Printer API</text>
+      <text x="400" y="76">Local socket</text>
+      <text x="649" y="113">Host software</text>
+    </g>
+    <rect x="243" y="188" width="314" height="46" rx="23" fill="#263f5a"/>
+    <text x="400" y="218" font-size="21" font-weight="bold">Virtual serial ports</text>
+    <g fill="#272d37" stroke="#efbd76" stroke-width="2">
+      <rect x="28" y="275" width="236" height="86" rx="11"/>
+      <rect x="282" y="275" width="236" height="86" rx="11"/>
+      <rect x="536" y="275" width="236" height="86" rx="11"/>
+    </g>
+    <g font-size="22" font-weight="bold" fill="#ffcf86">
+      <text x="146" y="310">Mainboard model</text>
+      <text x="400" y="310">Toolhead model</text>
+      <text x="654" y="310">RS485 bus model</text>
+    </g>
+    <g font-size="18">
+      <text x="146" y="338">Steps and endstops</text>
+      <text x="400" y="338">Temperature and pressure</text>
+      <text x="654" y="338">Motors and CFS</text>
+    </g>
+  </g>
+</svg>

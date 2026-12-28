@@ -1,10 +1,10 @@
 # K2 Unhinged
 
-K2 Unhinged is a fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. It brings features from an earlier K2 firmware project to the Klipper driver and touchscreen, including filament load recovery and guided bed calibration.
+K2 Unhinged is a fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. It builds on earlier work decoding the printer’s motor and filament protocols and testing replacement software on a virtual K2 Plus. The fork brings that work to the Klipper driver, touchscreen and camera service.
 
 **Source only.** K2 Unhinged has no installer or OTA release yet. The installer and release files in this repository still target K2 Unlocked. Hardware testing has focused on one K2 Plus with a CFS.
 
-[45 screen comparisons](docs/unhinged/screens.md) · [Printer behavior](#printer-behavior) · [Calibration results](#k2-plus-test-results) · [Previous K2 work](#previous-k2-work) · [Development roadmap](#development-roadmap)
+[45 screen comparisons](docs/unhinged/screens.md) · [Printer behavior](#printer-behavior) · [Calibration results](#k2-plus-test-results) · [Reverse engineering](#previous-k2-work) · [Virtual printer](#virtual-k2-plus) · [Porting status](#k2-unhinged-integration) · [Development roadmap](#development-roadmap)
 
 ## Touchscreen comparison
 
@@ -355,11 +355,46 @@ These results cover one printer using the regular parking sequence. The short-re
 
 ## Previous K2 work
 
-K2 Unhinged grew out of a private K2 Plus firmware project by theApparatus. The project started with tools for decoding RS485 messages between the printer, its motors and the Creality Filament System (CFS). That work led to motor and filament control modules tested on the printer and a native LVGL touchscreen with a spool editor and a live chamber camera view.
+K2 Unhinged grew out of a private K2 Plus firmware project by theApparatus. That project investigated the stock printer, built replacement software for several of its subsystems and tested those replacements first in software and then on a K2 Plus.
 
-The chamber camera helped verify filament changes. One early test produced an entirely orange part despite a scheduled switch to yellow. On the next run, the footage showed the nozzle depositing yellow filament on the orange base.
+### Reverse engineering the printer
 
-K2 Unlocked merged four contributions from theApparatus covering [purge amounts when slicer settings conflict](https://github.com/carmanspb/k2-unlocked-klipper/pull/170), [an optional shake during nozzle cleaning](https://github.com/carmanspb/k2-unlocked-klipper/pull/175), [keeping a filament load running during a status check](https://github.com/carmanspb/k2-unlocked-klipper/pull/178) and [logging a bed soak just once](https://github.com/carmanspb/k2-unlocked-touchscreen/pull/220).
+The motors and the Creality Filament System (CFS) share an RS485 bus. If the printer stops hearing from one motor, a fault on the shared cable can look like a failed motor. To tell those cases apart, the project recorded traffic during startup, homing and filament changes, then compared requests with replies from each device.
+
+- **Motors and communications.** Decoders identified device addresses, startup messages, periodic status checks and error responses. Replaying recorded exchanges made it possible to test how the host handled a late reply or a missing device.
+- **Filament handling.** The project traced how the printer cuts and retracts one filament, selects another spool, feeds the new filament and purges the old color. It compared the CFS slot state with the filament sensor at the toolhead. A spool can be present at the inlet while the nozzle is still empty.
+- **Nozzle probing.** Work on the PRTouch pressure sensor separated reading pressure samples from using them to stop motion. A repeatable pressure reading alone cannot establish where a moving nozzle will make contact.
+
+The physical K2 Plus ran replacement host software for serial communication, motor control and filament handling. The motor controllers retained their own firmware. A native LVGL touchscreen added a spool editor and a live chamber view. A local camera service also delivered video to a browser and an RTSP player at the same time.
+
+### Virtual K2 Plus
+
+The virtual printer made failures reproducible without heating the nozzle, moving the bed or consuming filament. Klipper opened virtual serial ports. Software models on the other end answered as the mainboard, toolhead, motors and CFS.
+
+![Moonraker queries Klipper through a local socket. Klipper talks to simulated mainboard, toolhead and RS485 devices over virtual serial ports.](assets/unhinged/virtual-printer.svg)
+
+- **Host tests** ran the printer’s Klipper code with substitutes for device-specific components. Tests simulated endstop triggers during homing, replayed pressure samples and checked whether replacement modules could start, communicate and roll back.
+- **ARM tests** used QEMU to run the printer’s own ARM builds of Klipper and Moonraker offline. In one run, Moonraker reported the printer ready, listed 128 printer objects and returned nozzle and bed temperatures supplied by the simulated controllers.
+
+One physical test showed why both kinds of evidence matter. The job called for an orange base followed by yellow, but the finished part was entirely orange. On the repeat, chamber footage showed the nozzle laying down yellow on the base. The virtual printer could check the command sequence. The camera and the printed part showed whether filament actually reached the bed.
+
+## K2 Unhinged integration
+
+K2 Unhinged adapts the earlier work to K2 Unlocked’s drivers and services. The virtual printer remains a separate development tool. The original printer image and raw captures remain private.
+
+| Area | Changes in K2 Unhinged |
+| --- | --- |
+| Motors and RS485 | The [Klipper driver](https://github.com/theApparatus/k2-unlocked-klipper/commit/dbdfc0474873c0b19684cba40ac811f027068261) distinguishes a shared communication failure from a single unresponsive motor. The [touchscreen](https://github.com/theApparatus/k2-unlocked-touchscreen/commit/72263fab35d64164c2c0642544d609ea754d1325) explains which connection to check. |
+| CFS | The fork supports [older CFS firmware 113](https://github.com/theApparatus/k2-unlocked-klipper/commit/ee4b7dc084ea8659df6924081628c8eabb1a3f2f) and [checks that filament service moves completed](https://github.com/theApparatus/k2-unlocked-klipper/commit/7a2324193066d905ec433574fd5612686fe0ba5a). The development build adds [manual load cancellation and recovery](#printer-behavior). |
+| Bed calibration | The [screw planner](#bed-screw-calibration) uses the K2 Unlocked nozzle probe. It measures the effect of each turn and checks the final result with a full scan. The [hardware results](#k2-plus-test-results) cover the regular parking sequence. |
+| Touchscreen and camera | The [touchscreen](#touchscreen-comparison) keeps print controls visible during adjustments. The [camera fork](https://github.com/theApparatus/k2-unlocked-camera/commit/3a03814da3a56bca183fc7b73b88e2bcd36a7399) adds optional password protection for local RTSP viewers. |
+| Testing and recovery | Offline tests pair the touchscreen with the Klipper filament driver and simulate lost replies and interrupted loads. Separate update tests simulate a failed startup and check that the previous software set comes back. |
+
+### Contributions to K2 Unlocked
+
+One CFS bug came down to timing. A background check could return a newer status while a load command was waiting for its own reply. The load then failed even though the feeder was still connected. The [merged fix](https://github.com/carmanspb/k2-unlocked-klipper/pull/178) retries the status read while holding off the background check. A fault or a change in the connection still stops the command.
+
+K2 Unlocked also merged contributions from theApparatus covering [purge amounts when slicer settings conflict](https://github.com/carmanspb/k2-unlocked-klipper/pull/170), [an optional shake during nozzle cleaning](https://github.com/carmanspb/k2-unlocked-klipper/pull/175) and [logging a bed soak just once](https://github.com/carmanspb/k2-unlocked-touchscreen/pull/220).
 
 ## Development roadmap
 
@@ -374,8 +409,6 @@ The MCP service and [component updater](https://github.com/theApparatus/k2-unhin
 ## Source and credits
 
 [Distribution](https://github.com/theApparatus/k2-unhinged/tree/develop) · [Touchscreen](https://github.com/theApparatus/k2-unlocked-touchscreen/tree/unhinged) · [Klipper](https://github.com/theApparatus/k2-unlocked-klipper/tree/unhinged) · [Camera](https://github.com/theApparatus/k2-unlocked-camera/tree/unhinged)
-
-The camera fork supports password protection for RTSP video. The filament work includes support for older CFS firmware 113.
 
 Built on K2 Unlocked by [Simon](https://github.com/carmanspb), early CFS and motor work by [Jacob10383](https://github.com/Jacob10383/k2-plus-custom-firmware), and [Klipper](https://github.com/Klipper3d/klipper). K2 Unhinged is independent of Creality and K2 Unlocked. Please don’t send fork-specific bugs to the upstream maintainers.
 
