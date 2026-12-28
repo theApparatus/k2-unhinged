@@ -1,10 +1,10 @@
 # K2 Unhinged
 
-K2 Unhinged is my fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. I’m porting features from my own K2 firmware, starting with the touchscreen, filament handling and bed calibration.
+K2 Unhinged is my fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. I’m porting features from my own K2 firmware to the Klipper driver and touchscreen. My main changes are in filament handling, bed calibration and recovery after a failed load.
 
 **Source only.** There’s no K2 Unhinged installer or OTA release yet. The installer and release files in this repository still target K2 Unlocked. I test on one K2 Plus with a CFS.
 
-[Touchscreen comparisons](docs/unhinged/screens.md) · [Bed screw calibration](#bed-screw-calibration) · [Previous K2 work](#previous-k2-work) · [Development roadmap](#development-roadmap)
+[Printer behavior](#printer-behavior) · [41 screen comparisons](docs/unhinged/screens.md) · [Calibration results](#k2-plus-test-results) · [Previous K2 work](#previous-k2-work) · [Development roadmap](#development-roadmap)
 
 ## Touchscreen comparison
 
@@ -17,27 +17,59 @@ The second example shows a file that calls for **orange PLA** with **purple PLA*
 
 - **Before printing**, preview the model and check which spool each part of the job will use.
 - **During a print**, see the active spool, change fan speeds or pick a failed object by number and skip it.
-- **Fault messages** identify the affected part and suggest checks. During a manual load, **Stop loading** asks the feeder to stop at the next checkpoint.
+- **Fault messages** identify the affected part and suggest checks.
 
 [See the full comparison gallery](docs/unhinged/screens.md) for filament, motion, heating, calibration, maintenance and settings. The original views come from K2 Unlocked Touchscreen v1.12.1. Both columns use the same demo data. The right column shows work in development, including features ahead of the public component branches.
 
+## Printer behavior
+
+- **Manual filament loading.** The driver checks the selected material and nozzle temperature before feeding. **Stop loading** targets the manual load that started on the screen. The driver stops at a checkpoint, rejects late retries and requires recovery before a paused print can resume after an interrupted load.
+- **Chamber control.** Manual light changes take effect during print preparation. After a heated chamber calibration, the wizard restores the previous exhaust target or the configured idle target while preserving the manual fan setting.
+- **Bed calibration.** The nozzle probe checks what a turn actually changed. The planner uses those measurements to decide which knob to adjust next and whether another turn is worthwhile.
+
 ## Bed screw calibration
 
-The experimental bed screw wizard shows which corner to adjust, when to let the bed settle and how the measurements have changed so far.
+[K2 Unlocked Touchscreen v1.12.1](https://github.com/carmanspb/k2-unlocked-touchscreen/blob/v1.12.1/features/bed_screw_adjust/README.md) already includes an experimental screw wizard. I added a separate adjustment algorithm for the K2 Unlocked driver that uses the nozzle as the probe.
 
-| Adjust one corner | Check the estimated surface |
+1. **Establish a baseline.** Start with a full scan or check the last mesh against the four screw positions and the center. If any screw’s height relative to the center differs from the saved mesh by more than 0.040 mm, the printer takes a fresh scan.
+2. **Check each turn.** An initial ⅛ turn establishes which direction raises the corner. The printer checks that screw first, then measures all four corners and the center. If the center moves differently than the corner readings predict, the wizard can request another full scan.
+3. **Recalculate the plan.** The planner accounts for the left-to-right tilt that the two Z motors correct. It estimates the effect of possible screw turns across the bed and stops when the expected improvement is too small. **Finish now** skips further turns and starts final verification after confirmation.
+
+| Level | Maximum checked adjustments | Minimum predicted improvement across the plan |
+| --- | ---: | ---: |
+| Quick | 4 | 0.060 mm |
+| Standard | 12 | 0.030 mm |
+| Precision | 12 | 0.020 mm |
+
+Measurement noise can raise these thresholds. They describe the smallest improvement worth attempting. The final bed may still have some curvature.
+
+| Adjust one corner · demo | Estimated surface · demo |
 | --- | --- |
 | ![Rear-left knob with direction, amount and a hands-clear button](assets/unhinged/turn.png) | ![Estimated mesh after two checks, with access to measurement history](assets/unhinged/current.png) |
 
-Choose **Quick** for up to four adjustments. **Standard** and **Precision** allow up to twelve, with Precision pursuing smaller improvements. Start fresh or let the printer check the last mesh. **Finish now** asks for a final scan without another turn. The result uses one height scale for both maps, so a flatter bed looks flatter.
+[View the simulated walkthrough](docs/unhinged/screens.md#bed-screw-walkthrough) for the setup, chamber soak, Live adjustment and final verification screens.
 
-| Starting mesh | Final mesh |
-| --- | --- |
-| ![Example starting mesh with a 0.480 mm range](assets/unhinged/before.png) | ![Example final mesh with a 0.109 mm range on the same scale](assets/unhinged/after.png) |
+**Experimental.** The wizard requires a special build. It heats and moves the printer. Stay with it and keep hands clear during probing.
 
-These are simulated measurements. [See the full sequence](docs/unhinged/screens.md#bed-screw-walkthrough), including the optional chamber soak, Live adjustment and final verification.
+## K2 Plus test results
 
-**Experimental.** Bed screw adjustment requires a special build and heats and moves the printer. Stay with it. Live adjustment waits for a hands-clear confirmation between turns and measurements. Physical testing is still in progress.
+On December 27, 2026, I ran **Standard** on my K2 Plus with the bed at **60°C**. After nine checked adjustments, the height range across the full bed fell from **1.335 mm to 0.360 mm**, a **73% reduction**. The planner stopped because it predicted too little improvement from another adjustment.
+
+![Measured 11 × 11 bed maps on a shared scale. The initial front-to-rear slope largely disappeared, leaving a raised center.](assets/unhinged/bed-height.png)
+
+Each scan measured 121 points. Both maps use the same color scale, with heights relative to the center of each scan. The difference between the front and rear row averages dropped from **0.970 mm to 0.027 mm**. A shallow rise remained in the middle.
+
+![Average height across each row from front to rear. The dashed line shows the initial slope and the solid line shows the final profile.](assets/unhinged/bed-profile.png)
+
+The spread across the four screw positions fell from 0.9525 mm to 0.1875 mm. It rose slightly on the last adjustment. The full scan also measures the surface between the screws, including the center.
+
+![Measured spread at the four screws after each adjustment. It reached 0.1725 mm after eight adjustments and ended at 0.1875 mm after nine.](assets/unhinged/screw-spread.png)
+
+**First-layer print.** I printed nine single-layer PLA patches in a 3 × 3 pattern using the final mesh, a 0.2 mm nozzle at 220°C and a 60°C bed. All nine looked good on visual inspection.
+
+**Separate heated scan.** With the bed at 100°C and the chamber at 50°C, the measured range was 0.7925 mm. I saved that mesh separately. The two temperature settings changed together, so this scan cannot isolate the effect of chamber heating.
+
+These results cover one printer using the regular parking sequence. The short-retract **Live adjustment** fix still needs a complete hardware run.
 
 ## Previous K2 work
 

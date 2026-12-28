@@ -302,7 +302,9 @@ Choose **Finish now** during adjustment to request final verification. For a mea
 
 ### Comparing the result
 
-The before and after plots share one height scale. In this example the full grid spans 0.480 mm at the start and 0.109 mm at the end. Those numbers illustrate the display and do not predict a printer’s result. Saving the measured mesh is a separate step.
+For measured results, see the [K2 Plus hardware test](../../README.md#k2-plus-test-results).
+
+The before and after plots share one height scale. In this simulated example the full grid spans 0.480 mm at the start and 0.109 mm at the end. Those numbers illustrate the display and do not predict a printer’s result. Saving the measured mesh is a separate step.
 
 | Initial surface | Final surface |
 | --- | --- |
