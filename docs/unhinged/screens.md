@@ -2,7 +2,7 @@
 
 [Back to K2 Unhinged](../../README.md) · [Bed screw walkthrough](#bed-screw-walkthrough)
 
-These 41 comparisons show the same sample jobs, temperatures and spool choices in both layouts. The original is [K2 Unlocked Touchscreen v1.12.1](https://github.com/carmanspb/k2-unlocked-touchscreen/tree/v1.12.1), the release pinned in this distribution. The right column shows the K2 Unhinged development build.
+These 41 comparisons show the same sample jobs, temperatures and spool choices in both layouts. The original is [K2 Unlocked Touchscreen v1.12.1](https://github.com/carmanspb/k2-unlocked-touchscreen/tree/v1.12.1). The right column shows the K2 Unhinged development build.
 
 Both native renderers produced 800 × 480 screenshots with simulated printer data. Open any image for the full-size view. Some controls shown here are experimental.
 
