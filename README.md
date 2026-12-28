@@ -1,10 +1,10 @@
 # K2 Unhinged
 
-I’m building a fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. It started with changes I made for my own printer. I want to be able to walk up to the machine, see what it’s doing and know what I can do next.
+I’m building a fork of [K2 Unlocked](https://github.com/carmanspb/k2-unlocked) for the **Creality K2 Plus**. I’m bringing over work from the private firmware I built for my own printer. I want to be able to walk up to the machine, see what it’s doing and know what I can do next.
 
 **Source only.** There’s no K2 Unhinged installer or OTA release yet. The installer and release files in this repository still target K2 Unlocked. I test on one K2 Plus with a CFS.
 
-[Compare 41 screens](docs/unhinged/screens.md) · [Walk through bed calibration](docs/unhinged/screens.md#bed-screw-walkthrough) · [Where this is going](#where-this-is-going)
+[Compare 41 screens](docs/unhinged/screens.md) · [Walk through bed calibration](docs/unhinged/screens.md#bed-screw-walkthrough) · [My earlier K2 work](#my-earlier-k2-work) · [Where this is going](#where-this-is-going)
 
 ## What changes on the touchscreen?
 
@@ -38,6 +38,14 @@ Choose **Quick** for up to four adjustments. **Standard** and **Precision** allo
 These are simulated measurements. [See the full sequence](docs/unhinged/screens.md#bed-screw-walkthrough), including the optional chamber soak, Live adjustment and final verification.
 
 **Experimental.** Bed screw adjustment requires a special build and heats and moves the printer. Stay with it. Live adjustment waits for a hands-clear confirmation between turns and measurements. Physical testing is still in progress.
+
+## My earlier K2 work
+
+Before K2 Unhinged, I wanted to understand how the K2 Plus talks to its motors and the Creality Filament System (CFS). I wrote tools to decode the messages on the RS485 bus, then ran my own motor and filament control modules on the printer. I also built a native touchscreen in LVGL, with a spool editor and a live chamber camera view.
+
+One of my early two-color tests was supposed to switch from orange to yellow. The yellow never showed up. On the repeat, the chamber camera caught the nozzle laying down yellow on the orange test piece. That’s the kind of feedback I want on the screen itself. If a spool change stalls, I want to know how far the filament got and what to check next.
+
+K2 Unlocked has also merged four of my contributions. They cover [purge amounts when slicer settings conflict](https://github.com/carmanspb/k2-unlocked-klipper/pull/170), [an optional shake during nozzle cleaning](https://github.com/carmanspb/k2-unlocked-klipper/pull/175), [keeping a filament load running during a status check](https://github.com/carmanspb/k2-unlocked-klipper/pull/178) and [logging a bed soak just once](https://github.com/carmanspb/k2-unlocked-touchscreen/pull/220).
 
 ## Where this is going
 
